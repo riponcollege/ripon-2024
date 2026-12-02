@@ -1345,3 +1345,33 @@ function clear_gcal_import_cron() {
     }
 }
 
+
+
+// An event post is not the calendar page. Saving one purges only /event/<slug>/,
+// while the calendar lives at /events/<cat>/<year>/<month>/ — a page assembled from
+// many events. With the theme's own fragment cache gone, the page cache in front
+// (Hummingbird) is what would keep a stale calendar, so clear it on any event change.
+// Debounced: a bulk import would otherwise clear the cache once per row.
+function ripon_flush_page_cache_on_event_change( $post_id ) {
+
+	if ( wp_is_post_revision( $post_id ) || wp_is_post_autosave( $post_id ) ) {
+		return;
+	}
+
+	if ( 'event' !== get_post_type( $post_id ) ) {
+		return;
+	}
+
+	if ( ! wp_next_scheduled( 'ripon_flush_event_page_cache' ) ) {
+		wp_schedule_single_event( time() + 300, 'ripon_flush_event_page_cache' );
+	}
+
+}
+add_action( 'save_post', 'ripon_flush_page_cache_on_event_change' );
+add_action( 'deleted_post', 'ripon_flush_page_cache_on_event_change' );
+
+// Hummingbird's public purge hook. With no argument it clears the whole page cache;
+// passing a post ID would only purge that post's own URL, which is the gap above.
+add_action( 'ripon_flush_event_page_cache', function () {
+	do_action( 'wphb_clear_page_cache' );
+} );
