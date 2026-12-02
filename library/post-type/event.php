@@ -213,7 +213,7 @@ function get_month_events( $m, $y, $category='all' ) {
 		'orderby' => 'meta_value',
 		'order' => 'ASC',
 		'meta_key' => '_p_event_start',
-		'posts_per_page' => 100,
+		'posts_per_page' => 200,
 		'no_found_rows' => true
 	);
 
