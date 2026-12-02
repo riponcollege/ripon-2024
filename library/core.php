@@ -7,7 +7,11 @@ session_set_cookie_params(['secure' => true, 'httponly' => true]);
 
 // include the main.js script in the header on the front-end.
 function p_scripts() {
-	wp_enqueue_script( 'main-js', get_stylesheet_directory_uri() . '/js/main.js?v=1', array( 'jquery' ), false, true );
+	// Version from the file itself: a hand-bumped ?v= means edited JS keeps being
+	// served from browser cache until someone remembers to change it.
+	$main_js = get_stylesheet_directory() . '/js/main.js';
+	$version = file_exists( $main_js ) ? filemtime( $main_js ) : null;
+	wp_enqueue_script( 'main-js', get_stylesheet_directory_uri() . '/js/main.js', array( 'jquery' ), $version, true );
 }
 add_action( 'wp_enqueue_scripts', 'p_scripts' );
 
@@ -193,7 +197,10 @@ function page_header( $title ) {
 
 function fn_search_courses_only($query) {
     if( $query->is_search && !is_admin() ) {
-        $query->set('post_type', ( isset( $_REQUEST['post_type'] ) ? $_REQUEST['post_type'] : array( 'post', 'page', 'event', 'people' ) ) );
+        // Whitelist: post_type arrives from a form and must not reach the query raw.
+        $allowed   = array( 'post', 'page', 'event', 'people' );
+        $requested = isset( $_REQUEST['post_type'] ) ? array_intersect( (array) $_REQUEST['post_type'], $allowed ) : array();
+        $query->set( 'post_type', ! empty( $requested ) ? $requested : $allowed );
     }
 }
 add_action( 'pre_get_posts', 'fn_search_courses_only' );

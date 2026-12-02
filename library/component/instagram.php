@@ -11,6 +11,12 @@ if ( !empty( $feed ) ) : ?>
     <div class="instagram-posts">
         <?php
         $insta_posts = insta( $feed );
+
+        // insta() now returns null when the feed is unreachable and nothing is cached
+        if ( empty( $insta_posts->posts ) ) {
+            return;
+        }
+
         foreach ( $insta_posts->posts as $index => $insta_post ) : 
             if ( $index < 4 ) : ?>
         <div class="insta-post">

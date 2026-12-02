@@ -22,10 +22,28 @@ function refresh_insta_cache( $feed ) {
     // get cache file name
     $insta_cache_file = get_insta_cache_filename( $feed );
     
-    // otherwise, get the feed for it, and cache the result
-    $feed_content = file_get_contents( $feed );
-    if ( !file_put_contents( $insta_cache_file, $feed_content ) ) {
-        print 'Error writing cache file.';
+    // wp_remote_get has a timeout; file_get_contents() on a remote URL does not,
+    // so a slow upstream hangs whichever page renders this component.
+    $response = wp_remote_get( $feed, array( 'timeout' => 8 ) );
+
+    if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+
+        // Upstream failed: serve the last good copy rather than an empty block.
+        if ( file_exists( $insta_cache_file ) && filesize( $insta_cache_file ) > 0 ) {
+            return json_decode( file_get_contents( $insta_cache_file ) );
+        }
+
+        return null;
+    }
+
+    $feed_content = wp_remote_retrieve_body( $response );
+
+    if ( ! empty( $feed_content ) ) {
+        // temp + rename: a concurrent request must never read a half-written file
+        $tmp_file = $insta_cache_file . '.tmp';
+        if ( false !== file_put_contents( $tmp_file, $feed_content ) ) {
+            rename( $tmp_file, $insta_cache_file );
+        }
     }
 
     return json_decode( $feed_content );

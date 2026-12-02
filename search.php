@@ -4,7 +4,10 @@
 get_header(); 
 
 ?>
-<?php page_header( "Search: <span>'" . htmlspecialchars( $_REQUEST["s"] ) . "'</span>" ) ?>
+<?php
+$search_term = isset( $_GET['s'] ) ? esc_html( wp_unslash( $_GET['s'] ) ) : '';
+page_header( "Search: <span>'" . $search_term . "'</span>" );
+?>
 <div class="search">
 	<div class="wrap">
 		<div id="content" class="wrap content-wide search-list" role="main">

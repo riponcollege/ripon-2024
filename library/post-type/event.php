@@ -237,7 +237,7 @@ function get_month_events( $m, $y, $category='all' ) {
 		}
 	}
 
-	wp_reset_query();
+	wp_reset_postdata();
 	
 	return $events;
 
@@ -307,7 +307,7 @@ function get_upcoming_events( $limit, $category = 0, $exclude = 0 ) {
 		}
 	}
 
-	wp_reset_query();
+	wp_reset_postdata();
 	
 	return $events;
 
@@ -1214,7 +1214,10 @@ function gcal_events_import() {
 					}
 
 									// get a previous post if it exists.
-					$previous_post = $wpdb->get_results( "SELECT * FROM `wp_postmeta` WHERE `meta_key`='_p_event_external_id' AND `meta_value`='" . $event['id'] . "' LIMIT 1;" );
+					$previous_post = $wpdb->get_results( $wpdb->prepare(
+						"SELECT * FROM {$wpdb->postmeta} WHERE meta_key = '_p_event_external_id' AND meta_value = %s LIMIT 1",
+						(string) $event['id']
+					) );
 
 					// set up an array of the post data
 					$post_data = array(
@@ -1320,8 +1323,10 @@ function gcal_import_cron_exec() {
 	// run the gcal import function
 	gcal_events_import();
 
-    // return a cron log entry
-    error_log( 'gcal import successful' );
+    // only when debugging: this runs hourly and fills the log
+    if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+        error_log( 'gcal import successful' );
+    }
 
 }
 
