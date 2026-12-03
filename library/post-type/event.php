@@ -1126,21 +1126,35 @@ function event_cleanup() {
 	// get the retention setting from the database
 	$retention = get_field( 'event-retention', 'option' );
 
-	// select all events older than a hear ago
-	$timestamp_old = time() - ( 86400 * $retention );
+	// Retention is measured from the event END (falling back to the start when no
+	// end is stored). The cutoff must be a 'Y-m-d H:i:s' string: meta_value holds
+	// dates, so comparing it to a unix timestamp made MySQL do a string compare
+	// ('2' > '1') that never matched, and this cron deleted nothing for months.
+	$cutoff = date( 'Y-m-d H:i:s', time() - ( 86400 * (int) $retention ) );
 
 	$args = array(
 		'meta_query' => array(
-			'relation' => 'AND',
+			'relation' => 'OR',
 			array(
-				'key' => '_p_event_start',
-				// 'value' => date( 'Y-m-d G:i:s', $timestamp_old ),
-				'value' => $timestamp_old,
+				'key' => '_p_event_end',
+				'value' => $cutoff,
 				'compare' => '<='
+			),
+			array(
+				'relation' => 'AND',
+				array(
+					'key' => '_p_event_end',
+					'compare' => 'NOT EXISTS'
+				),
+				array(
+					'key' => '_p_event_start',
+					'value' => $cutoff,
+					'compare' => '<='
+				)
 			)
 		),
 		'post_type' => 'event',
-		'orderby' => 'meta_value_num',
+		'orderby' => 'meta_value',
 		'meta_key' => '_p_event_start',
 		'order' => 'ASC',
 		'posts_per_page' => 50
@@ -1150,6 +1164,7 @@ function event_cleanup() {
 	$to_delete = new WP_Query( $args );
 
 	// if we have posts.
+	$deleted = 0;
 	if ( $to_delete->have_posts() ) {
 
 		// loop through them
@@ -1157,8 +1172,14 @@ function event_cleanup() {
 
 			// delete (forcing deletion from the database).
 			wp_delete_post( get_the_ID(), 1 );
+			$deleted++;
 
 		endwhile;
+	}
+
+	// Leave a trail: this runs every 15 minutes and previously did nothing silently.
+	if ( $deleted > 0 ) {
+		error_log( sprintf( 'event_cleanup: deleted %d events ending on or before %s', $deleted, $cutoff ) );
 	}
 
 }
