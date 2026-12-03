@@ -1134,22 +1134,31 @@ function event_cleanup() {
 
 	$args = array(
 		'meta_query' => array(
-			'relation' => 'OR',
+			'relation' => 'AND',
+			// Never touch anything that starts after the cutoff, whatever its end value
+			// looks like. 14 events store an empty _p_event_end, and an empty string
+			// sorts before every date, so an end-only test would delete them even when
+			// the event is still upcoming.
 			array(
-				'key' => '_p_event_end',
+				'key' => '_p_event_start',
 				'value' => $cutoff,
 				'compare' => '<='
 			),
 			array(
-				'relation' => 'AND',
+				'relation' => 'OR',
+				array(
+					'key' => '_p_event_end',
+					'value' => $cutoff,
+					'compare' => '<='
+				),
+				array(
+					'key' => '_p_event_end',
+					'value' => '',
+					'compare' => '='
+				),
 				array(
 					'key' => '_p_event_end',
 					'compare' => 'NOT EXISTS'
-				),
-				array(
-					'key' => '_p_event_start',
-					'value' => $cutoff,
-					'compare' => '<='
 				)
 			)
 		),
@@ -1169,6 +1178,15 @@ function event_cleanup() {
 
 		// loop through them
 		while ( $to_delete->have_posts() ) : $to_delete->the_post();
+
+			// Belt and braces: legacy CMB2 events stored Unix epochs, and an epoch
+			// string sorts before every Y-m-d cutoff. Parse both shapes and refuse to
+			// delete anything that has not actually started yet.
+			$start_raw = get_post_meta( get_the_ID(), '_p_event_start', true );
+			$start_ts  = ctype_digit( (string) $start_raw ) ? (int) $start_raw : strtotime( $start_raw );
+			if ( $start_ts && $start_ts > time() ) {
+				continue;
+			}
 
 			// delete (forcing deletion from the database).
 			wp_delete_post( get_the_ID(), 1 );
