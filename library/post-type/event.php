@@ -1164,153 +1164,390 @@ function event_cleanup() {
 }
 
 
+/**
+ * Google Calendar → `event` posts.
+ *
+ * Rewritten 2026-12-05. Behavior is unchanged except where noted:
+ *  - the window is bounded (retention + margin) instead of "every event the
+ *    calendar has ever held", and pages are followed instead of silently
+ *    stopping at the first 1000 results
+ *  - existing external ids are read in one query; the old lookup ran an
+ *    unindexed wp_postmeta scan per event, per calendar, every hour
+ *  - a post or a meta row is written only when its value actually changed, so
+ *    a quiet hour no longer rewrites every event (which also fired save_post
+ *    → the page-cache flush and a post_modified bump, on every event, hourly)
+ *  - HTTP failures are logged; they used to look exactly like an empty
+ *    calendar ("No events found or error occurred")
+ */
 function gcal_events_import() {
-    global $wpdb, $events_import_debug;
+
+	global $events_import_debug;
 
 	$calendars = get_field( 'calendars', 'options' );
+
+	if ( ! is_array( $calendars ) || empty( $calendars ) ) {
+		error_log( 'gcal import: no calendars configured' );
+		return;
+	}
+
+	$retention = (int) get_field( 'event-retention', 'option' );
+
+	// event_cleanup() deletes anything that ended before the retention window,
+	// so re-reading that far back is wasted work. The margin covers an event
+	// that ends today but started long ago, plus a cleanup run that is behind.
+	$window_days = (int) apply_filters( 'gcal_import_window_days', max( 14, $retention + 7 ) );
+
+	$existing = gcal_import_existing_posts();
+
+	$stats = array( 'added' => 0, 'updated' => 0, 'unchanged' => 0, 'skipped' => 0 );
+
 	foreach ( $calendars as $calendar ) {
-		
-		// load up the calendar id
-		$calendarId = $calendar['calid'];
-		//print_r( $calendar ); die;
 
-		// add formatting for log/debug opton
-		if ( $events_import_debug == 'log' ) print "<pre>";
+		if ( empty( $calendar['active'] ) || empty( $calendar['calid'] ) ) {
+			continue;
+		}
 
-		// only process calendar if it's activated
-		if ( $calendar['active'] ) :
+		$events = gcal_import_fetch_events( $calendar['calid'], $window_days );
 
-			// Build the request URL
-			$url = "https://www.googleapis.com/calendar/v3/calendars/" . urlencode($calendarId) . "/events" . 
-				"?key=" . GOOGLE_API_KEY .
-				"&maxResults=1000" .
-				"&singleEvents=true" .  // Expands recurring events into individual instances
-				"&orderBy=startTime";   // Orders results chronologically
+		if ( is_wp_error( $events ) ) {
+			error_log( sprintf( 'gcal import: %s: %s', $calendar['calid'], $events->get_error_message() ) );
+			continue;
+		}
 
-			// Make the HTTP request
-			$response = file_get_contents($url);
-			$data = json_decode($response, true);
-			//print_r( $data ); die;
+		if ( $events_import_debug == 'log' ) {
+			print "<pre>Calendar '<strong>" . esc_html( $calendar['calid'] ) . "</strong>' activated, " . count( $events ) . " events.\n";
+		}
 
-			if ( $events_import_debug == 'log' ) print "Calendar '<strong>" . $calendar['calid'] . "</strong>' activated. Processing..\n";
+		// Resolve this calendar's categories once, not once per event.
+		$term_ids = gcal_import_calendar_terms( $calendar );
 
-			// Loop through and display events
-			if (isset($data['items'])) {
-				foreach ($data['items'] as $event) {
+		foreach ( $events as $event ) {
 
-					$summary = $event['summary'];
+			$result = gcal_import_save_event( $event, $existing, $term_ids );
 
-					// format some times
-					$start_time = strtotime( ( isset( $event['start']['dateTime'] ) ? $event['start']['dateTime'] : $event['start']['date'] ) );
-					$end_time = strtotime( ( isset( $event['end']['dateTime'] ) ? $event['end']['dateTime'] : $event['end']['date'] ) );
-					$timezone = isset( $event['start']['timeZone'] ) ? $event['start']['timeZone'] : 'America/Chicago';
-
-					if ( !isset( $event['start']['dateTime'] ) ) {
-						$offsetSeconds = 0;
-					} else {
-						$tz = new DateTimeZone( $timezone );
-						$date = new DateTime('now', $tz);
-						$offsetSeconds = $tz->getOffset($date);
-					}
-
-									// get a previous post if it exists.
-					$previous_post = $wpdb->get_results( $wpdb->prepare(
-						"SELECT * FROM {$wpdb->postmeta} WHERE meta_key = '_p_event_external_id' AND meta_value = %s LIMIT 1",
-						(string) $event['id']
-					) );
-
-					// set up an array of the post data
-					$post_data = array(
-						'post_author' => 24,
-						'post_title' => $event['summary'],
-						'post_content' => $event['description'],
-						'post_type' => 'event',
-						'post_status' => 'publish',
-						'comment_status' => 'closed',
-						'ping_status' => 'closed'
-					);
-
-					// if we're creating this event
-					if ( empty( $previous_post ) ) {
-
-						// insert it first
-						$post_id = wp_insert_post( $post_data );
-
-						// and then add the external event id for our new post id
-						add_post_meta( $post_id, '_p_event_external_id', $event['id'] );
-
-						// log output
-						if ( $events_import_debug == 'log' ) print "Add event: <strong>\"" . $event['summary'] . "\"</strong>\n";
-
-					} else {
-
-						// since the post exists already, set the id
-						$post_id = $previous_post[0]->post_id;
-						
-						// also add that post ID to the $post_data array so we can use it to update the post
-						$post_data['ID'] = $post_id;
-
-						// update the post data from the original
-						wp_update_post( $post_data );
-
-						// log output
-						if ( $events_import_debug == 'log' ) print "Update event: <strong>\"" . $event['summary'] . "\"</strong>\n";
-
-					}
-					
-
-					// set update some event details to postmeta (they'll be added if they don't exist)
-					update_post_meta( $post_id, '_p_event_start', date( 'Y-m-d H:i:s', $start_time+$offsetSeconds ) );
-					update_post_meta( $post_id, '_p_event_end', date( 'Y-m-d H:i:s', $end_time+$offsetSeconds ) );
-					update_post_meta( $post_id, '_p_event_website', $event['htmlLink'] );
-					if ( isset( $event['location'] ) ) update_post_meta( $post_id, '_p_event_location', $event['location'] );
-
-
-					// if we have categories to add it to
-					if ( !empty( $calendar['category'] ) ) {
-
-						// loop through the catgories
-						foreach ( $calendar['category'] as $cat ) {
-
-							// check if our category exists.
-							$cat_info = term_exists( $cat->name, 'event_cat' );
-
-							// if the category doesn't exist
-							if ( !$cat_info ) {
-
-								// create the category (returns new category info)
-								$cat_info = wp_insert_term( $cat->name, 'event_cat' );
-								if ( $cat_info ) {
-									if ( $events_import_debug == 'log' ) print " - Create event category: " . $cat->name . "\n";
-								}
-
-							}
-
-							// add our new post to that category
-							if ( wp_set_post_terms( $post_id, $cat_info['term_id'], 'event_cat', 1 ) ) {
-								if ( $events_import_debug == 'log' ) print " - Add event to category: " . $cat->name . "\n";
-							}
-						}
-
-						
-					} // end if have category
-
-
-				}
-			} else {
-				if ( $events_import_debug == 'log' ) print "No events found or error occurred.\n";
+			if ( is_wp_error( $result ) ) {
+				$stats['skipped']++;
+				continue;
 			}
-		
-		else:
 
-			if ( $events_import_debug == 'log' ) print "Calendar '<strong>" . $calendar['calid'] . "</strong>' not activated.\n";
+			$stats[ $result['action'] ]++;
 
-		endif;
+			if ( $events_import_debug == 'log' ) {
+				print ucfirst( $result['action'] ) . " event: <strong>\"" . esc_html( $event['summary'] ) . "\"</strong>\n";
+			}
+		}
 
-		// add formatting for log/debug opton
-		if ( $events_import_debug == 'log' ) print "</pre>";
+		if ( $events_import_debug == 'log' ) {
+			print "</pre>";
+		}
+	}
+
+	// One line per run, and only when the run actually did something, so an
+	// idle hour stays quiet in the error log.
+	if ( $stats['added'] || $stats['updated'] || $stats['skipped'] ) {
+		error_log( sprintf(
+			'gcal import: %d added, %d updated, %d unchanged, %d skipped',
+			$stats['added'],
+			$stats['updated'],
+			$stats['unchanged'],
+			$stats['skipped']
+		) );
+	}
+}
+
+
+/**
+ * Every `event` post that carries a Google event id, as [ external_id => post_id ].
+ *
+ * One query for the whole run. wp_postmeta is indexed on post_id and meta_key
+ * but NOT on meta_value, so the per-event lookup this replaces narrowed to the
+ * meta_key and then scanned all ~1,200 rows of it — once per event, per
+ * calendar, per hour.
+ */
+function gcal_import_existing_posts() {
+
+	global $wpdb;
+
+	$rows = $wpdb->get_results( $wpdb->prepare(
+		"SELECT pm.post_id, pm.meta_value
+		   FROM {$wpdb->postmeta} pm
+		   INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+		  WHERE pm.meta_key = %s
+		    AND p.post_type = %s
+		    AND p.post_status NOT IN ( 'trash', 'auto-draft' )",
+		'_p_event_external_id',
+		'event'
+	), ARRAY_A );
+
+	$map = array();
+
+	foreach ( (array) $rows as $row ) {
+		if ( '' !== (string) $row['meta_value'] ) {
+			$map[ (string) $row['meta_value'] ] = (int) $row['post_id'];
+		}
+	}
+
+	return $map;
+}
+
+
+/**
+ * Fetch the events the importer cares about, following nextPageToken.
+ *
+ * `fields` matters as much as the pagination: the default response also
+ * carries attendees, reminders, conferenceData and attachments, none of which
+ * this importer reads.
+ */
+function gcal_import_fetch_events( $calendar_id, $window_days ) {
+
+	$events     = array();
+	$page_token = '';
+	// Zulu form on purpose: gmdate( 'c' ) emits '+00:00' and add_query_arg()
+	// leaves the '+' unencoded, which Google reads as a space → 400 Bad Request.
+	$time_min   = gmdate( 'Y-m-d\TH:i:s\Z', time() - ( DAY_IN_SECONDS * (int) $window_days ) );
+	$endpoint   = 'https://www.googleapis.com/calendar/v3/calendars/' . rawurlencode( $calendar_id ) . '/events';
+
+	for ( $page = 0; $page < 20; $page++ ) {
+
+		$args = array(
+			'key'          => GOOGLE_API_KEY,
+			'timeMin'      => $time_min,
+			'singleEvents' => 'true',
+			'orderBy'      => 'startTime',
+			'maxResults'   => 2500,
+			'fields'       => 'items(id,status,summary,description,location,htmlLink,start,end),nextPageToken',
+		);
+
+		if ( $page_token ) {
+			$args['pageToken'] = $page_token;
+		}
+
+		$response = wp_remote_get( add_query_arg( $args, $endpoint ), array( 'timeout' => 20 ) );
+
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		$body = json_decode( wp_remote_retrieve_body( $response ), true );
+
+		if ( 200 !== $code ) {
+			$message = isset( $body['error']['message'] ) ? $body['error']['message'] : 'HTTP ' . $code;
+			return new WP_Error( 'gcal_http', $message );
+		}
+
+		if ( ! is_array( $body ) ) {
+			return new WP_Error( 'gcal_json', 'response was not JSON' );
+		}
+
+		if ( ! empty( $body['items'] ) ) {
+			$events = array_merge( $events, $body['items'] );
+		}
+
+		if ( empty( $body['nextPageToken'] ) ) {
+			break;
+		}
+
+		$page_token = $body['nextPageToken'];
+	}
+
+	return $events;
+}
+
+
+/**
+ * The `event_cat` term ids a calendar maps to. ACF returns term objects (or
+ * ids) depending on the field's return format, so both shapes are handled.
+ */
+function gcal_import_calendar_terms( $calendar ) {
+
+	$term_ids = array();
+
+	if ( empty( $calendar['category'] ) || ! is_array( $calendar['category'] ) ) {
+		return $term_ids;
+	}
+
+	foreach ( $calendar['category'] as $cat ) {
+
+		$term_id = 0;
+		$name    = '';
+
+		if ( is_object( $cat ) ) {
+			$term_id = isset( $cat->term_id ) ? (int) $cat->term_id : 0;
+			$name    = isset( $cat->name ) ? $cat->name : '';
+		} elseif ( is_array( $cat ) ) {
+			$term_id = isset( $cat['term_id'] ) ? (int) $cat['term_id'] : 0;
+			$name    = isset( $cat['name'] ) ? $cat['name'] : '';
+		} else {
+			$name = (string) $cat;
+		}
+
+		if ( ! $term_id && '' !== $name ) {
+			$found = term_exists( $name, 'event_cat' );
+			if ( $found ) {
+				$term_id = (int) ( is_array( $found ) ? $found['term_id'] : $found );
+			} else {
+				$new = wp_insert_term( $name, 'event_cat' );
+				if ( ! is_wp_error( $new ) ) {
+					$term_id = (int) $new['term_id'];
+				}
+			}
+		}
+
+		if ( $term_id ) {
+			$term_ids[] = $term_id;
+		}
+	}
+
+	return array_values( array_unique( $term_ids ) );
+}
+
+
+/**
+ * Event start/end as 'Y-m-d H:i:s' wall-clock strings — the shape the theme
+ * already stores and reads back with strtotime()/date() under WordPress's UTC
+ * default. All-day events keep offset 0.
+ */
+function gcal_import_event_times( $event ) {
+
+	$start_raw = '';
+	if ( isset( $event['start']['dateTime'] ) ) {
+		$start_raw = $event['start']['dateTime'];
+	} elseif ( isset( $event['start']['date'] ) ) {
+		$start_raw = $event['start']['date'];
+	}
+
+	if ( '' === $start_raw ) {
+		return new WP_Error( 'gcal_no_start', 'event has no start' );
+	}
+
+	$end_raw = '';
+	if ( isset( $event['end']['dateTime'] ) ) {
+		$end_raw = $event['end']['dateTime'];
+	} elseif ( isset( $event['end']['date'] ) ) {
+		$end_raw = $event['end']['date'];
+	}
+
+	$start = strtotime( $start_raw );
+	$end   = $end_raw ? strtotime( $end_raw ) : $start;
+
+	$offset = 0;
+
+	if ( isset( $event['start']['dateTime'] ) ) {
+		$timezone = isset( $event['start']['timeZone'] ) ? $event['start']['timeZone'] : 'America/Chicago';
+		$tz       = new DateTimeZone( $timezone );
+
+		// DST-correct: the offset in force on the EVENT's date, not today's.
+		// Using "now" shifted every event on the far side of a DST boundary by
+		// an hour, and the hourly re-import kept re-applying it.
+		$offset = $tz->getOffset( new DateTime( $start_raw, $tz ) );
+	}
+
+	return array(
+		'start' => date( 'Y-m-d H:i:s', $start + $offset ),
+		'end'   => date( 'Y-m-d H:i:s', $end + $offset ),
+	);
+}
+
+
+/**
+ * Insert or update one event. $existing is by reference so an id that appears
+ * in two calendars is not inserted twice within the same run.
+ */
+function gcal_import_save_event( $event, &$existing, $term_ids ) {
+
+	if ( empty( $event['id'] ) ) {
+		return new WP_Error( 'gcal_no_id', 'event has no id' );
+	}
+
+	// singleEvents=true expands recurring events, and a cancelled instance of
+	// one is still returned.
+	if ( isset( $event['status'] ) && 'cancelled' === $event['status'] ) {
+		return new WP_Error( 'gcal_cancelled', 'cancelled instance' );
+	}
+
+	if ( empty( $event['summary'] ) ) {
+		$event['summary'] = '(untitled event)';
+	}
+
+	$times = gcal_import_event_times( $event );
+
+	if ( is_wp_error( $times ) ) {
+		return $times;
+	}
+
+	$post_id = isset( $existing[ (string) $event['id'] ] ) ? (int) $existing[ (string) $event['id'] ] : 0;
+
+	// A digest of what Google gave us, stored on the post. Comparing against the
+	// post's own fields does not work: WordPress sanitizes post_content on save
+	// (kses, entity encoding), so the stored value never equals the incoming one
+	// and every run rewrote those rows.
+	$hash = md5( wp_json_encode( array(
+		(string) $event['summary'],
+		isset( $event['description'] ) ? (string) $event['description'] : '',
+		$times['start'],
+		$times['end'],
+		isset( $event['location'] ) ? (string) $event['location'] : '',
+		isset( $event['htmlLink'] ) ? (string) $event['htmlLink'] : '',
+	) ) );
+
+	if ( $post_id && get_post_meta( $post_id, '_p_event_source_hash', true ) === $hash ) {
+		return array( 'post_id' => $post_id, 'action' => 'unchanged' );
+	}
+
+	$post_data = array(
+		'post_author'    => 24,
+		'post_title'     => $event['summary'],
+		'post_content'   => isset( $event['description'] ) ? $event['description'] : '',
+		'post_type'      => 'event',
+		'post_status'    => 'publish',
+		'comment_status' => 'closed',
+		'ping_status'    => 'closed',
+	);
+
+	if ( ! $post_id ) {
+
+		$post_id = wp_insert_post( $post_data );
+
+		if ( ! $post_id || is_wp_error( $post_id ) ) {
+			return new WP_Error( 'gcal_insert', 'wp_insert_post failed' );
+		}
+
+		add_post_meta( $post_id, '_p_event_external_id', $event['id'] );
+
+		$existing[ (string) $event['id'] ] = $post_id;
+		$action = 'added';
+
+	} else {
+
+		$post_data['ID'] = $post_id;
+		wp_update_post( $post_data );
+		$action = 'updated';
 
 	}
+
+	$meta = array(
+		'_p_event_start'        => $times['start'],
+		'_p_event_end'          => $times['end'],
+		'_p_event_website'      => isset( $event['htmlLink'] ) ? $event['htmlLink'] : '',
+		'_p_event_source_hash'  => $hash,
+	);
+
+	if ( isset( $event['location'] ) ) {
+		$meta['_p_event_location'] = $event['location'];
+	}
+
+	foreach ( $meta as $key => $value ) {
+		if ( get_post_meta( $post_id, $key, true ) !== (string) $value ) {
+			update_post_meta( $post_id, $key, $value );
+		}
+	}
+
+	if ( ! empty( $term_ids ) ) {
+		wp_set_post_terms( $post_id, $term_ids, 'event_cat', true );
+	}
+
+	return array( 'post_id' => $post_id, 'action' => $action );
 }
 
 
