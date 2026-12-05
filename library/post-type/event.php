@@ -1436,7 +1436,11 @@ function gcal_import_event_times( $event ) {
 	if ( isset( $event['start']['dateTime'] ) ) {
 		$timezone = isset( $event['start']['timeZone'] ) ? $event['start']['timeZone'] : 'America/Chicago';
 		$tz       = new DateTimeZone( $timezone );
-		$offset   = $tz->getOffset( new DateTime( 'now', $tz ) );
+
+		// DST-correct: the offset in force on the EVENT's date, not today's.
+		// Using "now" shifted every event on the far side of a DST boundary by
+		// an hour, and the hourly re-import kept re-applying it.
+		$offset = $tz->getOffset( new DateTime( $start_raw, $tz ) );
 	}
 
 	return array(
