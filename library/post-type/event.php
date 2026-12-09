@@ -1183,10 +1183,32 @@ function gcal_events_import() {
 
 	global $events_import_debug;
 
+	$started    = microtime( true );
+	$cal_total  = 0;
+	$cal_errors = array();
+
 	$calendars = get_field( 'calendars', 'options' );
 
 	if ( ! is_array( $calendars ) || empty( $calendars ) ) {
 		error_log( 'gcal import: no calendars configured' );
+		// Still record the run: otherwise the panel keeps showing the last healthy
+		// run and the empty configuration is invisible.
+		update_option(
+			'gcal_import_last_run',
+			array(
+				'finished'  => time(),
+				'duration'  => round( microtime( true ) - $started, 2 ),
+				'added'     => 0,
+				'updated'   => 0,
+				'unchanged' => 0,
+				'skipped'   => 0,
+				'calendars' => 0,
+				'errors'    => array(
+					array( 'calid' => '(none)', 'error' => 'no calendars configured' ),
+				),
+			),
+			false
+		);
 		return;
 	}
 
@@ -1207,9 +1229,15 @@ function gcal_events_import() {
 			continue;
 		}
 
+		$cal_total++;
+
 		$events = gcal_import_fetch_events( $calendar['calid'], $window_days );
 
 		if ( is_wp_error( $events ) ) {
+			$cal_errors[] = array(
+				'calid' => $calendar['calid'],
+				'error' => $events->get_error_message(),
+			);
 			error_log( sprintf( 'gcal import: %s: %s', $calendar['calid'], $events->get_error_message() ) );
 			continue;
 		}
@@ -1241,6 +1269,24 @@ function gcal_events_import() {
 			print "</pre>";
 		}
 	}
+
+	// Record the run for the admin panel. Written on every run, including the no-op
+	// ones: "nothing changed" is exactly what an operator needs to see, and it is the
+	// case the error log below deliberately stays silent about.
+	update_option(
+		'gcal_import_last_run',
+		array(
+			'finished'  => time(),
+			'duration'  => round( microtime( true ) - $started, 2 ),
+			'added'     => (int) $stats['added'],
+			'updated'   => (int) $stats['updated'],
+			'unchanged' => (int) $stats['unchanged'],
+			'skipped'   => (int) $stats['skipped'],
+			'calendars' => (int) $cal_total,
+			'errors'    => $cal_errors,
+		),
+		false
+	);
 
 	// One line per run, and only when the run actually did something, so an
 	// idle hour stays quiet in the error log.
@@ -1617,3 +1663,98 @@ add_action( 'deleted_post', 'ripon_flush_page_cache_on_event_change' );
 add_action( 'ripon_flush_event_page_cache', function () {
 	do_action( 'wphb_clear_page_cache' );
 } );
+
+/**
+ * Last Google Calendar import run, rendered on the "Import events" options page.
+ *
+ * Crontrol can show that the hook ran and how many HTTP calls it made, but not what
+ * the import did: the summary goes to error_log(), which Crontrol does not capture.
+ * This puts the numbers next to the calendars they come from.
+ */
+function gcal_import_admin_panel() {
+
+	// get_current_screen() is only defined in wp-admin context; a notice hook that
+	// runs anywhere else would fatal without this guard.
+	$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+
+	// The options page is created through ACF Extended's UI, so its slug lives in the
+	// database rather than in a menu registration we can read. Match the screen id
+	// (toplevel_page_<slug>, settings_page_<slug>, acf-options-<slug>, ...) and fall
+	// back to the page query var so a different parent menu cannot hide the panel.
+	$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+	$is_import_page = ( $screen && false !== strpos( $screen->id, 'import-events' ) )
+		|| 'import-events' === $page;
+
+	if ( ! $is_import_page ) {
+		return;
+	}
+
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+
+	$run  = get_option( 'gcal_import_last_run' );
+	$next = wp_next_scheduled( 'gcal_import_cron_hook' );
+
+	echo '<div class="notice notice-info" style="padding:12px 16px;margin:16px 0;">';
+	echo '<p style="margin:0 0 8px;font-weight:600;">Google Calendar import &mdash; last run</p>';
+
+	if ( ! is_array( $run ) || empty( $run['finished'] ) ) {
+		echo '<p style="margin:0;">No run recorded yet. The hook runs hourly; this panel fills in after the next one.</p>';
+		echo '</div>';
+		return;
+	}
+
+	$rows = array(
+		'Finished'  => sprintf(
+			'%s (%s ago)',
+			esc_html( wp_date( 'Y-m-d H:i:s T', $run['finished'] ) ),
+			esc_html( human_time_diff( $run['finished'], time() ) )
+		),
+		'Duration'  => esc_html( number_format_i18n( (float) $run['duration'], 2 ) ) . ' s',
+		'Added'     => (int) $run['added'],
+		'Updated'   => (int) $run['updated'],
+		'Unchanged' => (int) $run['unchanged'],
+		'Skipped'   => (int) $run['skipped'],
+		'Calendars' => (int) $run['calendars'],
+	);
+
+	echo '<table class="widefat striped" style="max-width:520px;margin:0 0 8px;"><tbody>';
+	foreach ( $rows as $label => $value ) {
+		printf(
+			'<tr><td style="width:140px;font-weight:600;">%s</td><td>%s</td></tr>',
+			esc_html( $label ),
+			$value
+		);
+	}
+	echo '</tbody></table>';
+
+	// Fetching nothing without an error means no calendar was active, which reads
+	// identically to "nothing to import" everywhere else. Call it out.
+	if ( (int) $run['calendars'] < 1 ) {
+		echo '<p style="margin:0 0 6px;color:#b32d2e;"><strong>No calendars were fetched</strong> &mdash; check that at least one calendar above is active and has an ID.</p>';
+	}
+
+	if ( ! empty( $run['errors'] ) && is_array( $run['errors'] ) ) {
+		echo '<p style="margin:8px 0 4px;font-weight:600;">Fetch errors on the last run</p>';
+		echo '<ul style="margin:0 0 6px 18px;list-style:disc;">';
+		foreach ( $run['errors'] as $err ) {
+			printf(
+				'<li><code>%s</code> &mdash; %s</li>',
+				esc_html( isset( $err['calid'] ) ? $err['calid'] : '?' ),
+				esc_html( isset( $err['error'] ) ? $err['error'] : '?' )
+			);
+		}
+		echo '</ul>';
+	}
+
+	printf(
+		'<p style="margin:8px 0 0;color:#646970;">Next scheduled run: %s</p>',
+		$next
+			? esc_html( sprintf( '%s (%s)', wp_date( 'Y-m-d H:i:s T', $next ), human_time_diff( time(), $next ) ) )
+			: 'not scheduled'
+	);
+
+	echo '</div>';
+}
+add_action( 'admin_notices', 'gcal_import_admin_panel' );
