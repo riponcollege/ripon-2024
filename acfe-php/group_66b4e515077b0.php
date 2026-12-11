@@ -217,14 +217,15 @@ acf_add_local_field_group(array(
 	'description' => '',
 	'show_in_rest' => 0,
 	'display_title' => '',
-	'allow_ai_access' => false,
+	'enable_acf_abilities' => true,
 	'ai_description' => '',
+	'allow_ai_access' => false,
 	'acfe' => array(
 		'autosync' => array(
 			0 => 'php',
 		),
 	),
-	'modified' => 1781109798,
+	'modified' => 1797000114,
 ));
 
 endif;

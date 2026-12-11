@@ -71,6 +71,9 @@ acf_add_local_field_group(array(
 			'layout' => 'table',
 			'acfe_seamless_style' => 0,
 			'acfe_group_modal' => 0,
+			'acfe_group_modal_close' => 0,
+			'acfe_group_modal_button' => '',
+			'acfe_group_modal_size' => 'large',
 			'sub_fields' => array(
 				array(
 					'key' => 'field_67fffa0190ae8',
@@ -180,9 +183,6 @@ acf_add_local_field_group(array(
 					'append' => '%',
 				),
 			),
-			'acfe_group_modal_close' => 0,
-			'acfe_group_modal_button' => '',
-			'acfe_group_modal_size' => 'large',
 		),
 		array(
 			'key' => 'field_66f229110e67a',
@@ -339,14 +339,15 @@ acf_add_local_field_group(array(
 	'active' => false,
 	'description' => '',
 	'show_in_rest' => 0,
-	'acfe_display_title' => '',
-	'acfe_autosync' => array(
-		0 => 'php',
+	'display_title' => '',
+	'enable_acf_abilities' => true,
+	'ai_description' => '',
+	'modified' => 1797000113,
+	'acfe' => array(
+		'autosync' => array(
+			0 => 'php',
+		),
 	),
-	'acfe_form' => 0,
-	'acfe_meta' => '',
-	'acfe_note' => '',
-	'modified' => 1745337682,
 ));
 
 endif;

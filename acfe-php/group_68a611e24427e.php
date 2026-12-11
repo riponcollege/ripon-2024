@@ -68,7 +68,7 @@ acf_add_local_field_group(array(
 				'title' => 'Title',
 				'sort' => 'Sort Field',
 			),
-			'default_value' => 'title\\',
+			'default_value' => 'title',
 			'return_format' => 'value',
 			'allow_null' => 0,
 			'other_choice' => 0,
@@ -249,14 +249,14 @@ acf_add_local_field_group(array(
 	'description' => '',
 	'show_in_rest' => 0,
 	'display_title' => '',
-	'acfe_display_title' => '',
-	'acfe_autosync' => array(
-		0 => 'php',
+	'enable_acf_abilities' => true,
+	'ai_description' => '',
+	'modified' => 1797000114,
+	'acfe' => array(
+		'autosync' => array(
+			0 => 'php',
+		),
 	),
-	'acfe_form' => 0,
-	'acfe_meta' => '',
-	'acfe_note' => '',
-	'modified' => 1762973693,
 ));
 
 endif;

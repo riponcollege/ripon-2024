@@ -8,10 +8,10 @@ acf_add_local_field_group(array(
 	'fields' => array(
 		array(
 			'key' => 'field_665dd3b2dac56',
-			'label' => 'Title',
-			'name' => 'title',
+			'label' => 'Module: Quotes (Multiple)',
+			'name' => 'module-quotes-multiple',
 			'aria-label' => '',
-			'type' => 'text',
+			'type' => 'clone',
 			'instructions' => '',
 			'required' => 0,
 			'conditional_logic' => 0,
@@ -20,12 +20,18 @@ acf_add_local_field_group(array(
 				'class' => '',
 				'id' => '',
 			),
-			'default_value' => '',
-			'maxlength' => '',
-			'allow_in_bindings' => 0,
-			'placeholder' => '',
-			'prepend' => '',
-			'append' => '',
+			'clone' => array(
+				0 => 'group_669a831999312',
+			),
+			'display' => 'seamless',
+			'layout' => 'block',
+			'prefix_label' => 0,
+			'prefix_name' => 0,
+			'acfe_seamless_style' => 0,
+			'acfe_clone_modal' => 0,
+			'acfe_clone_modal_close' => 0,
+			'acfe_clone_modal_button' => '',
+			'acfe_clone_modal_size' => 'large',
 		),
 		array(
 			'key' => 'field_66e46f7d0bc7c',
@@ -55,6 +61,8 @@ acf_add_local_field_group(array(
 			'allow_in_bindings' => 0,
 			'ui' => 0,
 			'ajax' => 0,
+			'create_options' => 0,
+			'save_options' => 0,
 		),
 		array(
 			'key' => 'field_665dd3bddac57',
@@ -163,14 +171,15 @@ acf_add_local_field_group(array(
 	'active' => false,
 	'description' => '',
 	'show_in_rest' => 0,
-	'acfe_display_title' => '',
-	'acfe_autosync' => array(
-		0 => 'php',
+	'display_title' => '',
+	'enable_acf_abilities' => true,
+	'ai_description' => '',
+	'modified' => 1797000114,
+	'acfe' => array(
+		'autosync' => array(
+			0 => 'php',
+		),
 	),
-	'acfe_form' => 0,
-	'acfe_meta' => '',
-	'acfe_note' => '',
-	'modified' => 1729099754,
 ));
 
 endif;
