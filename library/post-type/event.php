@@ -1126,7 +1126,7 @@ function event_cleanup() {
 	// get the retention setting from the database
 	$retention = get_field( 'event-retention', 'option' );
 
-	// select all events older than a hear ago
+	// select all events older than the retention window
 	$timestamp_old = time() - ( 86400 * $retention );
 
 	$args = array(
@@ -1134,13 +1134,21 @@ function event_cleanup() {
 			'relation' => 'AND',
 			array(
 				'key' => '_p_event_start',
-				// 'value' => date( 'Y-m-d G:i:s', $timestamp_old ),
-				'value' => $timestamp_old,
+				// _p_event_start is stored as 'Y-m-d H:i:s', so the comparison
+				// has to be a string in that same shape. Passing an integer
+				// timestamp made this a CHAR comparison of '2026-…' against
+				// '1796…', which is false for every row and deleted nothing.
+				// H (not G) keeps the hour zero-padded; string comparison
+				// depends on it.
+				'value' => date( 'Y-m-d H:i:s', $timestamp_old ),
 				'compare' => '<='
 			)
 		),
 		'post_type' => 'event',
-		'orderby' => 'meta_value_num',
+		// Drafts are excluded on purpose: a manual event may be half-finished,
+		// and this sweeps whatever is past the window without asking.
+		'post_status' => 'publish',
+		'orderby' => 'meta_value',
 		'meta_key' => '_p_event_start',
 		'order' => 'ASC',
 		'posts_per_page' => 50
@@ -1154,6 +1162,15 @@ function event_cleanup() {
 
 		// loop through them
 		while ( $to_delete->have_posts() ) : $to_delete->the_post();
+
+			// The query selects on start, which every event has. Skip anything
+			// that has not finished yet so a long-running event is not deleted
+			// mid-run. A manual event may carry no end date at all; empty means
+			// "no end", which falls through to deletion.
+			$end = get_post_meta( get_the_ID(), '_p_event_end', true );
+			if ( $end && strtotime( $end ) > time() ) {
+				continue;
+			}
 
 			// delete (forcing deletion from the database).
 			wp_delete_post( get_the_ID(), 1 );
@@ -1251,7 +1268,8 @@ function gcal_events_import() {
 
 		foreach ( $events as $event ) {
 
-			$result = gcal_import_save_event( $event, $existing, $term_ids );
+			$result = gcal_import_save_event( $event, $existing, $term_ids,
+				isset( $calendar['event_url'] ) ? $calendar['event_url'] : '' );
 
 			if ( is_wp_error( $result ) ) {
 				$stats['skipped']++;
@@ -1500,7 +1518,13 @@ function gcal_import_event_times( $event ) {
  * Insert or update one event. $existing is by reference so an id that appears
  * in two calendars is not inserted twice within the same run.
  */
-function gcal_import_save_event( $event, &$existing, $term_ids ) {
+function gcal_import_save_event( $event, &$existing, $term_ids, $event_url = '' ) {
+
+	// Admin-supplied link for every event from this calendar. Google Calendar is
+	// the authority for the event itself, but the destination is the client's
+	// choice: blank means "link to the event page on this site", which is what
+	// the templates fall back to when _p_event_website is empty.
+	$event_url = is_string( $event_url ) ? esc_url_raw( trim( $event_url ) ) : '';
 
 	if ( empty( $event['id'] ) ) {
 		return new WP_Error( 'gcal_no_id', 'event has no id' );
@@ -1528,13 +1552,18 @@ function gcal_import_save_event( $event, &$existing, $term_ids ) {
 	// post's own fields does not work: WordPress sanitizes post_content on save
 	// (kses, entity encoding), so the stored value never equals the incoming one
 	// and every run rewrote those rows.
+	//
+	// The calendar's event_url is part of the digest on purpose. Without it,
+	// editing the override in Import Events would change nothing for events that
+	// Google had not touched: they short-circuit as "unchanged" below and keep
+	// whatever link they were given last run.
 	$hash = md5( wp_json_encode( array(
 		(string) $event['summary'],
 		isset( $event['description'] ) ? (string) $event['description'] : '',
 		$times['start'],
 		$times['end'],
 		isset( $event['location'] ) ? (string) $event['location'] : '',
-		isset( $event['htmlLink'] ) ? (string) $event['htmlLink'] : '',
+		$event_url,
 	) ) );
 
 	if ( $post_id && get_post_meta( $post_id, '_p_event_source_hash', true ) === $hash ) {
@@ -1575,7 +1604,7 @@ function gcal_import_save_event( $event, &$existing, $term_ids ) {
 	$meta = array(
 		'_p_event_start'        => $times['start'],
 		'_p_event_end'          => $times['end'],
-		'_p_event_website'      => isset( $event['htmlLink'] ) ? $event['htmlLink'] : '',
+		'_p_event_website'      => $event_url,
 		'_p_event_source_hash'  => $hash,
 	);
 

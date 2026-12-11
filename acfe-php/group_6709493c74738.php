@@ -34,6 +34,8 @@ acf_add_local_field_group(array(
 			'allow_in_bindings' => 0,
 			'ui' => 0,
 			'ajax' => 0,
+			'create_options' => 0,
+			'save_options' => 0,
 		),
 		array(
 			'key' => 'field_6709496f4f4cd',
@@ -63,6 +65,8 @@ acf_add_local_field_group(array(
 			'placeholder' => '',
 			'allow_custom' => 0,
 			'search_placeholder' => '',
+			'create_options' => 0,
+			'save_options' => 0,
 		),
 		array(
 			'key' => 'field_670949c2021cf',
@@ -221,6 +225,7 @@ acf_add_local_field_group(array(
 					'collapsed' => '',
 					'button_label' => 'Add Data Point',
 					'rows_per_page' => 20,
+					'parent_repeater' => 'field_67094a3a021d2',
 					'sub_fields' => array(
 						array(
 							'key' => 'field_67094a72021d4',
@@ -245,7 +250,6 @@ acf_add_local_field_group(array(
 							'parent_repeater' => 'field_67094a4a021d3',
 						),
 					),
-					'parent_repeater' => 'field_67094a3a021d2',
 				),
 			),
 		),
@@ -268,14 +272,15 @@ acf_add_local_field_group(array(
 	'active' => false,
 	'description' => '',
 	'show_in_rest' => 0,
-	'acfe_display_title' => '',
-	'acfe_autosync' => array(
-		0 => 'php',
+	'display_title' => '',
+	'enable_acf_abilities' => true,
+	'ai_description' => '',
+	'modified' => 1797000114,
+	'acfe' => array(
+		'autosync' => array(
+			0 => 'php',
+		),
 	),
-	'acfe_form' => 0,
-	'acfe_meta' => '',
-	'acfe_note' => '',
-	'modified' => 1729099696,
 ));
 
 endif;

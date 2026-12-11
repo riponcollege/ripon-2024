@@ -37,6 +37,8 @@ acf_add_local_field_group(array(
 			'placeholder' => '',
 			'allow_custom' => 0,
 			'search_placeholder' => '',
+			'create_options' => 0,
+			'save_options' => 0,
 		),
 		array(
 			'key' => 'field_6699ad76e0314',
@@ -65,6 +67,8 @@ acf_add_local_field_group(array(
 			'placeholder' => '',
 			'allow_custom' => 0,
 			'search_placeholder' => '',
+			'create_options' => 0,
+			'save_options' => 0,
 		),
 		array(
 			'key' => 'field_6699ad98e0315',
@@ -93,6 +97,8 @@ acf_add_local_field_group(array(
 			'placeholder' => '',
 			'allow_custom' => 0,
 			'search_placeholder' => '',
+			'create_options' => 0,
+			'save_options' => 0,
 		),
 		array(
 			'key' => 'field_66b4ea04c6f24',
@@ -122,6 +128,8 @@ acf_add_local_field_group(array(
 			'placeholder' => '',
 			'allow_custom' => 0,
 			'search_placeholder' => '',
+			'create_options' => 0,
+			'save_options' => 0,
 		),
 		array(
 			'key' => 'field_6699ae789d1a6',
@@ -250,14 +258,16 @@ acf_add_local_field_group(array(
 	'active' => false,
 	'description' => '',
 	'show_in_rest' => 0,
-	'acfe_display_title' => '',
-	'acfe_autosync' => array(
-		0 => 'php',
+	'display_title' => '',
+	'enable_acf_abilities' => true,
+	'ai_description' => '',
+	'modified' => 1797000114,
+	'acfe' => array(
+		'note' => 'This module is intended to be cloned into multiple places.',
+		'autosync' => array(
+			0 => 'php',
+		),
 	),
-	'acfe_form' => 0,
-	'acfe_meta' => '',
-	'acfe_note' => 'This module is intended to be cloned into multiple places.',
-	'modified' => 1736362988,
 ));
 
 endif;

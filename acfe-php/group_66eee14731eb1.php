@@ -45,6 +45,7 @@ acf_add_local_field_group(array(
 			'return_format' => 'm/d/Y g:i a',
 			'first_day' => 0,
 			'allow_in_bindings' => 0,
+			'default_to_current_date' => 0,
 		),
 		array(
 			'key' => 'field_66eee25c9bbab',
@@ -72,6 +73,7 @@ acf_add_local_field_group(array(
 			'return_format' => 'm/d/Y g:i a',
 			'first_day' => 1,
 			'allow_in_bindings' => 0,
+			'default_to_current_date' => 0,
 		),
 		array(
 			'key' => 'field_66eee3ba13934',
@@ -134,14 +136,15 @@ acf_add_local_field_group(array(
 	'active' => true,
 	'description' => '',
 	'show_in_rest' => 0,
-	'acfe_display_title' => '',
-	'acfe_autosync' => array(
-		0 => 'php',
+	'display_title' => '',
+	'enable_acf_abilities' => true,
+	'ai_description' => '',
+	'modified' => 1797000113,
+	'acfe' => array(
+		'autosync' => array(
+			0 => 'php',
+		),
 	),
-	'acfe_form' => 0,
-	'acfe_meta' => '',
-	'acfe_note' => '',
-	'modified' => 1731518467,
 ));
 
 endif;

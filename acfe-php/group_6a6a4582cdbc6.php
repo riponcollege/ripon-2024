@@ -42,7 +42,7 @@ Your calendar needs to be publicly available - to do so, visit your calendar in 
 				'id' => '',
 			),
 			'acfe_repeater_stylised_button' => 0,
-			'layout' => 'table',
+			'layout' => 'block',
 			'pagination' => 0,
 			'min' => 0,
 			'max' => 0,
@@ -60,7 +60,7 @@ Your calendar needs to be publicly available - to do so, visit your calendar in 
 					'required' => 0,
 					'conditional_logic' => 0,
 					'wrapper' => array(
-						'width' => '50',
+						'width' => '75',
 						'class' => '',
 						'id' => '',
 					),
@@ -82,7 +82,7 @@ Your calendar needs to be publicly available - to do so, visit your calendar in 
 					'required' => 0,
 					'conditional_logic' => 0,
 					'wrapper' => array(
-						'width' => '19',
+						'width' => '25',
 						'class' => '',
 						'id' => '',
 					),
@@ -104,7 +104,7 @@ Your calendar needs to be publicly available - to do so, visit your calendar in 
 					'required' => 0,
 					'conditional_logic' => 0,
 					'wrapper' => array(
-						'width' => '30',
+						'width' => '50',
 						'class' => '',
 						'id' => '',
 					),
@@ -134,6 +134,28 @@ Your calendar needs to be publicly available - to do so, visit your calendar in 
 					'other_choice' => 0,
 					'parent_repeater' => 'field_6a737c66dece2',
 				),
+				array(
+					'key' => 'field_6a8f3f974a4d0',
+					'label' => 'Event URL Override',
+					'name' => 'event_url',
+					'aria-label' => '',
+					'type' => 'text',
+					'instructions' => 'URL where events from this calendar should link to. Leave blank for normal behavior (links to normal event pages on the ripon site).',
+					'required' => 0,
+					'conditional_logic' => 0,
+					'wrapper' => array(
+						'width' => '50',
+						'class' => '',
+						'id' => '',
+					),
+					'default_value' => '',
+					'maxlength' => '',
+					'allow_in_bindings' => 0,
+					'placeholder' => '',
+					'prepend' => '',
+					'append' => '',
+					'parent_repeater' => 'field_6a737c66dece2',
+				),
 			),
 		),
 	),
@@ -156,14 +178,14 @@ Your calendar needs to be publicly available - to do so, visit your calendar in 
 	'description' => '',
 	'show_in_rest' => 0,
 	'display_title' => '',
-	'allow_ai_access' => false,
+	'enable_acf_abilities' => 1,
 	'ai_description' => '',
 	'acfe' => array(
 		'autosync' => array(
 			0 => 'php',
 		),
 	),
-	'modified' => 1788375789,
+	'modified' => 1797000361,
 ));
 
 endif;
